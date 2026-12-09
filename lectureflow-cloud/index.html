@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1E6B60" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>LectureFlow — Hörsaal-Studio, Skript-KI &amp; Klausur-Coach</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <!-- KaTeX für gestochen scharfe mathematische Formeln (wird vom Service Worker offline gecacht) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+
+  <!-- PDF.js für exakte Seitenzahl-Erkennung von Vorlesungsskripten im Browser -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous"></script>
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Versteckte Datei-Inputs -->
+  <input type="file" id="hiddenAudioImport" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm,.mp4" class="hidden" />
+  <input type="file" id="hiddenScriptPdfInput" accept="application/pdf,.pdf" class="hidden" />
+  <input type="file" id="hiddenIcsInput" accept=".ics,text/calendar" class="hidden" />
+  <input type="file" id="hiddenBackupImport" accept="application/json,.json" class="hidden" />
+
+  <!-- Mobile / Split-Screen Topbar (sichtbar auf schmalen Viewports & Tab S8 Split-Screen) -->
+  <header class="mobile-topbar">
+    <button class="btn-icon" id="btnMobileMenu" aria-label="Menü öffnen">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <div class="mobile-brand">
+      <span class="brand-dot"></span>
+      <strong>LectureFlow</strong>
+    </div>
+    <div class="mobile-actions">
+      <span class="mini-sync-pill" id="mobileSyncPill">Offline-Puffer</span>
+      <button class="btn btn-primary btn-sm" id="btnMobileQuickRec">+ Aufnahme</button>
+    </div>
+  </header>
+
+  <div class="sidebar-backdrop hidden" id="sidebarBackdrop"></div>
+
+  <div class="app-frame">
+    <!-- ==================== SIDEBAR ==================== -->
+    <aside class="sidebar" id="appSidebar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" x2="12" y1="19" y2="22"></line>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">LectureFlow</span>
+          <span class="brand-sub">Cloud Studio · Tab &amp; PC</span>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-new-rec" id="btnSidebarRecord">
+        <span class="rec-dot-icon"></span>
+        <span>Neue Aufnahme</span>
+      </button>
+
+      <nav class="nav-menu" aria-label="Hauptnavigation">
+        <button class="nav-item active" data-view="home">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Startseite</span>
+        </button>
+
+        <button class="nav-item" data-view="notetaker">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3.5"/></svg>
+          <span>Notetaker</span>
+          <span class="nav-live-pill hidden" id="navLivePill">LIVE</span>
+        </button>
+
+        <button class="nav-item" data-view="modules">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Module &amp; Skripte</span>
+          <span class="nav-count" id="navModuleCount">0</span>
+        </button>
+
+        <button class="nav-item" data-view="exams">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Klausur-Trainer</span>
+        </button>
+
+        <button class="nav-item" data-view="formulas">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 4h16v3H8l6 5-6 5h12v3H4v-2.5l6.5-5.5L4 6.5V4z"/></svg>
+          <span>Formelsammlung</span>
+        </button>
+
+        <button class="nav-item" data-view="insights">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          <span>Erkenntnisse</span>
+        </button>
+
+        <button class="nav-item" data-view="settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Einstellungen</span>
+        </button>
+      </nav>
+
+      <!-- Echter Cloud-Sync- & API-Status (kein localhost-Server!) -->
+      <div class="sidebar-footer">
+        <button class="sync-status-btn" id="btnSidebarSyncStatus" title="Sync- &amp; Gemini-Status anzeigen / jetzt synchronisieren">
+          <span class="status-dot" id="syncStatusDot"></span>
+          <div class="sync-status-copy">
+            <span class="sync-status-main" id="syncStatusMain">Offline-Puffer bereit</span>
+            <span class="sync-status-sub" id="syncStatusSub">IndexedDB lokal aktiv</span>
+          </div>
+        </button>
+        <button class="btn-icon" id="btnThemeToggle" title="Light / Dark Mode umschalten">
+          <svg id="iconSun" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          <svg id="iconMoon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== CONTENT CANVAS ==================== -->
+    <main class="content-canvas" id="mainCanvas">
+
+      <!-- 1. VIEW: STARTSEITE (HEUTE, VOR-/NACHARBEITUNG & QUICK-START) -->
+      <section class="view active" id="view-home">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow" id="homeDateEyebrow">Hörsaal-Studio · Heute</p>
+            <h1 class="view-title">Vorlesungen verstehen &amp; nachbereiten.</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btnHomeSyncNow" title="Mit Google Drive abgleichen">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Drive Sync</span>
+            </button>
+            <button class="btn btn-secondary" id="btnImportAudioHome">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Audio importieren</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Setup-Hinweisbanner falls noch kein API-Key gesetzt -->
+        <div class="setup-callout hidden" id="homeApiBanner">
+          <div>
+            <strong>Fast startklar:</strong> Hinterlege deinen <strong>Gemini API-Key</strong> (und optional Google Drive + <code>.ics</code>-Stundenplan), um Vorlesungen direkt im Browser auszuwerten.
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnBannerGoSettings">Einrichten →</button>
+        </div>
+
+        <!-- VORARBEITUNG & NACHARBEITUNG GRID -->
+        <div class="prep-review-grid">
+          <!-- Vorarbeitung: Stundenplan & 2-Minuten-Briefing -->
+          <div class="card prep-card">
+            <div class="card-head-row">
+              <div>
+                <span class="chip chip-teal">Vorarbeitung · 2-Minuten-Briefing</span>
+                <h2 class="card-title-md">Anstehende Vorlesung</h2>
+              </div>
+              <select id="homeBriefingModuleSelect" class="select-compact" title="Modul für Briefing wählen"></select>
+            </div>
+            <div id="homeUpcomingScheduleBox" class="upcoming-schedule-box"></div>
+            <div id="homeBriefingOutput" class="briefing-output"></div>
+            <div class="card-action-row">
+              <button class="btn btn-primary btn-sm" id="btnGenerateBriefing">
+                ✨ 2-Min-Briefing (nächste 10–15 Seiten)
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btnStartUpcomingLecture">
+                🎙️ Hörsaal-Aufnahme starten
+              </button>
+            </div>
+          </div>
+
+          <!-- Nacharbeitung: Interaktives 3-Fragen-Quiz zur letzten Vorlesung -->
+          <div class="card review-card">
+            <div class="card-head-row">
+              <div>
+                <span class="chip chip-amber">Nacharbeitung · Aktiv-Recall</span>
+                <h2 class="card-title-md">3-Fragen-Check vor der nächsten Stunde</h2>
+              </div>
+            </div>
+            <div id="homeReviewBox" class="home-review-box"></div>
+          </div>
+        </div>
+
+        <!-- Quick-Start Modi (Blueprint) -->
+        <div class="quickstart-grid">
+          <div class="quick-card quick-lecture" id="cardQuickLecture" role="button" tabindex="0">
+            <div class="quick-badge">Modus A · Hörsaal &amp; Skript-Abgleich</div>
+            <h3>Vorlesung aufnehmen</h3>
+            <p>Filtert Nebengespräche &amp; Füllwörter heraus, erkennt behandelte Skript-Seiten (Status Quo) und pflegt das Master-Skript fort.</p>
+            <span class="quick-cta">Vorlesungs-Studio öffnen →</span>
+          </div>
+          <div class="quick-card quick-trainer" id="cardQuickTrainer" role="button" tabindex="0">
+            <div class="quick-badge badge-amber">Modus B · Rhetorik &amp; Kolloquium</div>
+            <h3>Speaking Trainer</h3>
+            <p>Misst Sprechtempo (Ziel 120–150 WPM), markiert Füllwörter („ähm“, „quasi“, „halt“) mit Audio-Sprungmarken &amp; Pausen ≥ 1,5 s.</p>
+            <span class="quick-cta">Training starten →</span>
+          </div>
+        </div>
+
+        <!-- KPI-Leiste -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Transkribierte Wörter</span>
+            <strong class="kpi-value" id="kpiWords">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Ø Sprechtempo</span>
+            <strong class="kpi-value"><span id="kpiWpm">—</span> <small>WPM</small></strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Gefilterte Gespräche / Füllwörter</span>
+            <strong class="kpi-value"><span id="kpiSideTalks">0</span> <small>/</small> <span id="kpiFillers">0</span></strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Lern-Streak</span>
+            <strong class="kpi-value"><span id="kpiStreak">0</span> <small>Tage</small></strong>
+          </div>
+        </div>
+
+        <!-- Filter-Tabs & Aufnahmen-Feed -->
+        <div class="section-bar">
+          <div class="pill-tabs" id="homeFilterTabs">
+            <button class="pill-tab active" data-filter="all">Alle Sitzungen</button>
+            <button class="pill-tab" data-filter="today">Heute</button>
+            <button class="pill-tab" data-filter="pending">Noch auszuwerten <span class="badge-inline" id="badgePendingCount">0</span></button>
+          </div>
+        </div>
+
+        <div class="recording-list" id="homeRecordingList"></div>
+      </section>
+
+      <!-- 2. VIEW: NOTETAKER (60-FPS WAVEFORM, 3S BUFFER & S-PEN NOTIZEN) -->
+      <section class="view" id="view-notetaker">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow">Hörsaal-Capture · 3s Offline-Puffer &amp; Wake Lock</p>
+            <h1 class="view-title">Notetaker</h1>
+          </div>
+          <div class="segmented-switch" id="ntModeSwitch">
+            <button class="seg-btn active" data-mode="lecture">🎓 Vorlesung</button>
+            <button class="seg-btn" data-mode="speaking_trainer">🎙️ Speaking Trainer</button>
+          </div>
+        </header>
+
+        <div class="card notetaker-config" id="ntConfigCard">
+          <div class="form-grid-4">
+            <div class="field">
+              <label for="ntTitle">Titel der Vorlesung / Übung</label>
+              <input type="text" id="ntTitle" placeholder="z. B. Statik — Drei-Kräfte-Verfahren" />
+            </div>
+            <div class="field">
+              <label for="ntModule">Modul-Ordner</label>
+              <div class="input-with-btn">
+                <select id="ntModule"></select>
+                <button class="btn btn-secondary btn-sm" id="btnQuickAddModule" title="Neues Modul anlegen">+</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="ntAudioSource">Audio-Quelle</label>
+              <select id="ntAudioSource">
+                <option value="mic">Nur Mikrofon (Hörsaal / Tablet)</option>
+                <option value="system">System-/Tab-Audio (Online-Vorlesung)</option>
+                <option value="both">Beides gemischt (Mikrofon + System)</option>
+              </select>
+            </div>
+            <div class="field" id="ntVoiceFilterField">
+              <label for="ntVoiceFilter">Nebengesprächs-Filter</label>
+              <select id="ntVoiceFilter">
+                <option value="smart">Smart: Dozent + Fachfragen behalten</option>
+                <option value="strict">Strikt: Nur Dozentenstimme</option>
+                <option value="all_voices">Alle Fachbeiträge markieren</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="nt-device-bar">
+            <span class="device-hint" id="ntScriptStatusHint">Modul-Skript wird beim Stopp automatisch abgeglichen.</span>
+            <label class="toggle-row">
+              <input type="checkbox" id="ntLiveToggle" checked />
+              <span>Live-Sprachvorschau während der Aufnahme</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 60-FPS Studio Waveform Stage -->
+        <div class="card recorder-stage">
+          <div class="stage-top">
+            <div class="stage-badges">
+              <span class="rec-state-badge" id="ntStateBadge">Bereit für Aufnahme</span>
+              <span class="meta-pill hidden" id="ntWakeLockBadge">🔒 Wake-Lock aktiv</span>
+              <span class="meta-pill hidden" id="ntChunkBufferBadge">💾 0 Chunks gepuffert</span>
+            </div>
+            <span class="whisper-chip" id="ntGeminiModelChip">Gemini 2.5 Flash</span>
+          </div>
+
+          <div class="timer-display" id="ntTimer">00:00:00</div>
+
+          <div class="waveform-wrap">
+            <canvas id="waveformCanvas" width="880" height="116"></canvas>
+          </div>
+
+          <!-- Aufnahme-Steuerung (große Touch-Flächen für Tab S8) -->
+          <div class="recorder-controls">
+            <button class="btn btn-primary btn-lg" id="btnStartRecording">
+              <span class="rec-dot-icon"></span>
+              <span>Aufnahme starten</span>
+            </button>
+
+            <div class="active-rec-actions hidden" id="ntActiveControls">
+              <button class="btn btn-secondary btn-lg" id="btnPauseRecording">⏸ Pause</button>
+              <button class="btn btn-primary btn-lg" id="btnStopAndAnalyze">✨ Stopp &amp; mit Gemini auswerten</button>
+              <button class="btn btn-secondary btn-lg" id="btnStopAudioOnly" title="Sofort lokal speichern und später im WLAN auswerten">💾 Nur Audio sichern (0 Sek.)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live-Vorschau, Hörsaal-Notizen & S-Pen Skizzenblock (alle 3s in IndexedDB gesichert) -->
+        <div class="card live-workspace-card">
+          <div class="workspace-tabs-bar">
+            <div class="pill-tabs" id="ntWorkspaceTabs">
+              <button class="pill-tab active" data-wtab="notes">✍️ Hörsaal-Notizen</button>
+              <button class="pill-tab" data-wtab="spen">🖊️ S-Pen Skizze</button>
+              <button class="pill-tab" data-wtab="live">💬 Live-Vorschau</button>
+            </div>
+            <span class="autosave-hint" id="ntAutosaveHint">Offline-Puffer: automatische 3s-Sicherung</span>
+          </div>
+
+          <!-- Tab: Tastatur-/Zeitstempel-Notizen -->
+          <div class="wtab-pane active" id="wtab-notes">
+            <div class="notes-toolbar">
+              <button class="btn btn-secondary btn-sm" id="btnInsertTimestamp">⏱ + Zeitmarke einfügen</button>
+              <button class="btn btn-secondary btn-sm" id="btnInsertExamHint">⭐ + „Klausurrelevant!“</button>
+            </div>
+            <textarea id="ntLiveNotes" rows="5" class="notes-textarea" placeholder="Eigene Stichpunkte, Tafelanschriebe oder Fragen während der Vorlesung (fließen automatisch in die Gemini-Zusammenfassung ein)..."></textarea>
+          </div>
+
+          <!-- Tab: S-Pen Freihand-Skizzenblock -->
+          <div class="wtab-pane hidden" id="wtab-spen">
+            <div class="spen-toolbar">
+              <div class="color-swatches" id="spenColors">
+                <button class="swatch active" data-color="#1E6B60" style="background:#1E6B60" title="Studio Teal"></button>
+                <button class="swatch" data-color="#18191B" style="background:#18191B" title="Tinte"></button>
+                <button class="swatch" data-color="#D97706" style="background:#D97706" title="Amber"></button>
+                <button class="swatch" data-color="#DC2626" style="background:#DC2626" title="Rot"></button>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btnSpenEraser">Radierer</button>
+              <button class="btn btn-secondary btn-sm" id="btnSpenClear">Leeren</button>
+              <label class="toggle-row compact">
+                <input type="checkbox" id="chkSpenOnly" />
+                <span>Nur S-Pen (Handballen ignorieren)</span>
+              </label>
+            </div>
+            <div class="spen-canvas-wrap">
+              <canvas id="spenCanvas" width="820" height="230"></canvas>
+            </div>
+          </div>
+
+          <!-- Tab: Live-Sprachvorschau -->
+          <div class="wtab-pane hidden" id="wtab-live">
+            <div class="live-transcript-box" id="ntLiveTranscriptBox">
+              <p class="muted-placeholder">Sobald die Aufnahme läuft, erscheint hier die laufende Live-Sprachvorschau. Die exakte Fach-Transkription &amp; Skript-Zuordnung erfolgt anschließend über die Gemini File API.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. VIEW: MODULE & SKRIPTE (ÜBERSICHT) -->
+      <section class="view" id="view-modules">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow">Fächer, Skript-PDFs &amp; Status Quo</p>
+            <h1 class="view-title">Module &amp; Skripte</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-primary" id="btnNewModuleModal">+ Neues Modul anlegen</button>
+          </div>
+        </header>
+
+        <div class="module-grid" id="modulesGrid"></div>
+      </section>
+
+      <!-- 3B. SUB-VIEW: MODUL-DETAIL (VORLESUNGEN, SKRIPT-PDF, MASTER-SKRIPT & MODUL-CHAT) -->
+      <section class="view" id="view-module-detail">
+        <div class="breadcrumb-bar">
+          <button class="btn-link" id="btnBackToModules">← Alle Module</button>
+          <div class="breadcrumb-actions">
+            <button class="btn btn-secondary btn-sm" id="btnEditCurrentModule">Modul bearbeiten</button>
+            <button class="btn btn-primary btn-sm" id="btnRecordInModule">🎙️ Vorlesung hier aufnehmen</button>
+          </div>
+        </div>
+
+        <div class="card module-hero-card" id="moduleDetailHero"></div>
+
+        <!-- Reiter innerhalb des Moduls -->
+        <div class="section-bar">
+          <div class="pill-tabs" id="moduleDetailTabs">
+            <button class="pill-tab active" data-mtab="lectures">Vorlesungen</button>
+            <button class="pill-tab" data-mtab="master">Master-Zusammenfassung</button>
+            <button class="pill-tab" data-mtab="chat">Kontext-Chat</button>
+          </div>
+          <div class="module-jump-links">
+            <button class="btn btn-secondary btn-sm" id="btnJumpModuleFormulas">∑ Formelsammlung</button>
+            <button class="btn btn-secondary btn-sm" id="btnJumpModuleExams">📝 Klausur-Trainer</button>
+          </div>
+        </div>
+
+        <!-- Modul-Tab 1: Vorlesungsliste -->
+        <div class="mtab-pane active" id="mtab-lectures">
+          <div class="recording-list" id="moduleRecordingsList"></div>
+        </div>
+
+        <!-- Modul-Tab 2: Wachsendes Master-Gesamtdokument -->
+        <div class="mtab-pane hidden" id="mtab-master">
+          <div class="card master-doc-card">
+            <div class="card-head-row">
+              <div>
+                <span class="chip chip-teal">Semester-Gesamtdokument</span>
+                <h2 class="card-title-md">Chronologische Master-Zusammenfassung</h2>
+              </div>
+              <div class="header-actions">
+                <button class="btn btn-secondary btn-sm" id="btnDownloadMasterMd">Markdown (.md)</button>
+                <button class="btn btn-secondary btn-sm" id="btnPrintMasterPdf">🖨️ Als PDF drucken</button>
+              </div>
+            </div>
+            <div id="moduleMasterSummaryContent" class="rich-content"></div>
+          </div>
+        </div>
+
+        <!-- Modul-Tab 3: Modulweiter Kontext-Chat -->
+        <div class="mtab-pane hidden" id="mtab-chat">
+          <div class="card chat-card">
+            <div class="chat-card-header">
+              <div>
+                <h3>Modul-Tutor (Skript-PDF + alle Vorlesungen)</h3>
+                <p class="text-muted">Antwortet mit exakten Seitenangaben aus deinem hinterlegten Vorlesungsskript.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btnClearModuleChat">Verlauf leeren</button>
+            </div>
+            <div class="chat-messages" id="moduleChatMessages"></div>
+            <form class="chat-input-row" id="formModuleChat">
+              <input type="text" id="inputModuleChat" placeholder="Frage zum Skript oder bisherigen Vorlesungsstoff stellen (z. B. „Erkläre das Drei-Kräfte-Verfahren mit Skript-Seite“)..." />
+              <button type="submit" class="btn btn-primary">Senden</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3C. SUB-VIEW: VORLESUNGS- / TRAINING-DETAIL -->
+      <section class="view" id="view-recording-detail">
+        <div class="breadcrumb-bar">
+          <button class="btn-link" id="btnBackFromRecording">← Zurück</button>
+          <div class="breadcrumb-actions">
+            <button class="btn btn-secondary btn-sm" id="btnReanalyzeRecording">✨ Erneut mit Gemini auswerten</button>
+            <button class="btn btn-danger-outline btn-sm" id="btnDeleteRecording">Löschen</button>
+          </div>
+        </div>
+
+        <div class="card rec-detail-header-card" id="recDetailHeader"></div>
+
+        <!-- Fortschrittsbalken während Gemini-Verarbeitung -->
+        <div class="card processing-banner hidden" id="recProcessingBanner">
+          <div class="spinner-dot"></div>
+          <div>
+            <strong id="recProcessingTitle">Gemini verarbeitet Aufnahme…</strong>
+            <p class="text-muted" id="recProcessingStep">Upload zur Gemini File API läuft…</p>
+          </div>
+        </div>
+
+        <!-- Audio-Player + Geschwindigkeits-Pills -->
+        <div class="card audio-player-card">
+          <div class="audio-row">
+            <audio id="recAudioPlayer" controls preload="metadata"></audio>
+            <div class="speed-pills" id="audioSpeedPills">
+              <button class="speed-pill active" data-rate="1">1.0×</button>
+              <button class="speed-pill" data-rate="1.25">1.25×</button>
+              <button class="speed-pill" data-rate="1.5">1.5×</button>
+              <button class="speed-pill" data-rate="2">2.0×</button>
+            </div>
+          </div>
+
+          <!-- Klickbare Füllwort- & Pausen-Chips für Speaking Trainer -->
+          <div class="speaking-chips-panel hidden" id="recSpeakingChipsPanel"></div>
+        </div>
+
+        <!-- Detail-Tabs -->
+        <div class="section-bar">
+          <div class="pill-tabs" id="recDetailTabs">
+            <button class="pill-tab active" data-rtab="summary">Zusammenfassung &amp; Chat</button>
+            <button class="pill-tab" data-rtab="quiz">3-Fragen-Quiz</button>
+            <button class="pill-tab" data-rtab="clean">Bereinigtes Transkript</button>
+            <button class="pill-tab" data-rtab="raw">Rohtranskript</button>
+            <button class="pill-tab hidden" data-rtab="coaching" id="tabBtnCoaching">Rhetorik-Coaching</button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Zusammenfassung + Skript-Abgleich + Eingebetteter Vorlesungs-Kontext-Chat -->
+        <div class="rtab-pane active" id="rtab-summary">
+          <div class="card" id="recSummaryCard"></div>
+
+          <!-- Kontext-Chat direkt unter der Vorlesungs-Zusammenfassung -->
+          <div class="card chat-card mt-16">
+            <div class="chat-card-header">
+              <div>
+                <h3>Rückfragen zu dieser Vorlesung</h3>
+                <p class="text-muted">Gemini antwortet auf Basis des Transkripts, der Zusammenfassung und des Modul-Skripts (inkl. Seitenangaben).</p>
+              </div>
+            </div>
+            <div class="chat-messages" id="recChatMessages"></div>
+            <form class="chat-input-row" id="formRecChat">
+              <input type="text" id="inputRecChat" placeholder="z. B. „Wie kam der Dozent auf das Vorzeichen in der Momentengleichung?“" />
+              <button type="submit" class="btn btn-primary">Fragen</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Tab 2: Interaktives 3-Fragen-Nacharbeitungs-Quiz -->
+        <div class="rtab-pane hidden" id="rtab-quiz">
+          <div class="card" id="recQuizContainer"></div>
+        </div>
+
+        <!-- Tab 3: Bereinigtes Transkript -->
+        <div class="rtab-pane hidden" id="rtab-clean">
+          <div class="card transcript-card" id="recCleanTranscriptBox"></div>
+        </div>
+
+        <!-- Tab 4: Rohtranskript -->
+        <div class="rtab-pane hidden" id="rtab-raw">
+          <div class="card transcript-card" id="recRawTranscriptBox"></div>
+        </div>
+
+        <!-- Tab 5: Rhetorik-Coaching (Speaking Trainer) -->
+        <div class="rtab-pane hidden" id="rtab-coaching">
+          <div class="card rich-content" id="recCoachingBox"></div>
+        </div>
+      </section>
+
+      <!-- 4. VIEW: KLAUSUR-TRAINER & S-PEN RECHENWEG-KORREKTUR -->
+      <section class="view" id="view-exams">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow">Übungsaufgaben, Probe-Klausuren &amp; S-Pen-Korrektur</p>
+            <h1 class="view-title">Klausur-Trainer</h1>
+          </div>
+        </header>
+
+        <!-- Modul-Auswahl Leiste -->
+        <div class="module-pills-bar" id="examModulePills"></div>
+
+        <!-- Generator-Steuerung -->
+        <div class="card exam-config-card">
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="examScopeSelect">Stoff-Abgrenzung</label>
+              <select id="examScopeSelect">
+                <option value="status_quo">Stoff bis zum aktuellen Status Quo</option>
+                <option value="full_script">Gesamtes Vorlesungsskript</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="examTypeSelect">Aufgaben-Format</label>
+              <select id="examTypeSelect">
+                <option value="practice">Gezielte Übungsaufgaben (3 Aufgaben)</option>
+                <option value="mock_exam">Komplette Probe-Klausur (90 Min.)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="examTopicFocus">Optionaler Schwerpunkt</label>
+              <input type="text" id="examTopicFocus" placeholder="z. B. Schnittgrößen, Lagerreaktionen..." />
+            </div>
+          </div>
+          <div class="card-action-row mt-12">
+            <button class="btn btn-primary" id="btnGenerateExam">✨ Aufgaben mit Gemini generieren</button>
+            <span class="text-muted" id="examStatusHint"></span>
+          </div>
+        </div>
+
+        <!-- Generierte Aufgaben & S-Pen Lösungs-Upload -->
+        <div id="examTasksOutput"></div>
+
+        <div class="card spen-upload-card hidden" id="examSolutionUploadCard">
+          <div class="card-head-row">
+            <div>
+              <span class="chip chip-teal">Galaxy Tab S8 · S-Pen Workflow</span>
+              <h2 class="card-title-md">Handschriftlichen Rechenweg prüfen lassen</h2>
+              <p class="text-muted">Exportiere deine Lösung aus <strong>Samsung Notes</strong> als PDF/Bild oder fotografiere dein Blatt ab. Gemini prüft jeden Schritt auf Vorzeichen-, Einheiten- &amp; Formelfehler.</p>
+            </div>
+          </div>
+
+          <div class="solution-upload-controls">
+            <div class="field">
+              <label for="gradeTaskNumberSelect">Zu prüfende Aufgabe</label>
+              <select id="gradeTaskNumberSelect">
+                <option value="">Alle Aufgaben auf dem Blatt</option>
+              </select>
+            </div>
+
+            <div class="upload-dropzone" id="solutionDropzone">
+              <input type="file" id="inputSolutionFile" accept="image/*,application/pdf,.pdf" class="hidden" />
+              <input type="file" id="inputSolutionCamera" accept="image/*" capture="environment" class="hidden" />
+              <p id="solutionFileLabel"><strong>Foto oder PDF aus Samsung Notes auswählen</strong> (oder hierher ziehen)</p>
+              <div class="dropzone-btns">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnPickSolutionFile">📄 Datei / Samsung Notes PDF</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnTakeSolutionPhoto">📷 Kamera-Foto aufnehmen</button>
+              </div>
+            </div>
+
+            <button class="btn btn-primary" id="btnGradeSolution" disabled>🔍 Rechenweg Schritt für Schritt korrigieren</button>
+          </div>
+
+          <div id="examGradingOutput" class="mt-16"></div>
+        </div>
+      </section>
+
+      <!-- 5. VIEW: AUTOMATISCHE FORMELSAMMLUNG (KATEX) -->
+      <section class="view" id="view-formulas">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow">KaTeX-Gleichungen, SI-Einheiten &amp; Klausur-Fallen</p>
+            <h1 class="view-title">Formelsammlung</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btnPrintFormulas">🖨️ Drucken / PDF</button>
+          </div>
+        </header>
+
+        <div class="module-pills-bar" id="formulaModulePills"></div>
+
+        <div class="card formula-toolbar-card">
+          <div class="formula-toolbar-grid">
+            <input type="search" id="formulaSearchInput" placeholder="Formel, Variable oder Thema suchen (z. B. Biegemoment, σ, Trägheit)..." />
+            <select id="formulaScopeSelect">
+              <option value="full_script">Aus gesamtem Skript &amp; Transkripten</option>
+              <option value="status_quo">Nur bis aktuellem Status Quo</option>
+            </select>
+            <button class="btn btn-primary" id="btnExtractFormulas">✨ Formeln automatisch extrahieren</button>
+          </div>
+          <span class="text-muted mt-8 block" id="formulaStatusHint"></span>
+        </div>
+
+        <div id="formulasContainer" class="formulas-grid"></div>
+      </section>
+
+      <!-- 6. VIEW: ERKENNTNISSE (SPEAKING-STATS & LERN-AKTIVITÄT) -->
+      <section class="view" id="view-insights">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow">Speaking Trainer &amp; Semester-Aktivität</p>
+            <h1 class="view-title">Erkenntnisse</h1>
+          </div>
+        </header>
+
+        <div class="insights-grid">
+          <div class="card">
+            <h2 class="card-title-md">Sprechtempo (WPM-Tacho)</h2>
+            <p class="text-muted">Durchschnitt deiner Speaking-Trainer-Durchläufe (Ziel: 120–150 WPM).</p>
+            <div id="insightsWpmGauge"></div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title-md">Häufigste Füllwörter</h2>
+            <p class="text-muted">Wortmuster über alle Rhetorik-Trainings hinweg.</p>
+            <div id="insightsFillerBars" class="filler-bars-box"></div>
+          </div>
+        </div>
+
+        <div class="insights-grid mt-16">
+          <div class="card">
+            <h2 class="card-title-md">Pausen-Analyse (≥ 1,5 s) &amp; Verlauf</h2>
+            <div id="insightsPauseSummary"></div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title-md">12-Wochen-Aktivitäts-Heatmap</h2>
+            <p class="text-muted">Aufgezeichnete Vorlesungen &amp; Speaking-Sessions der letzten 12 Wochen.</p>
+            <div id="insightsHeatmap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. VIEW: EINSTELLUNGEN (GOOGLE DRIVE, GEMINI API-KEY, .ICS STUNDENPLAN) -->
+      <section class="view" id="view-settings">
+        <header class="view-header">
+          <div>
+            <p class="eyebrow">Cloud-Sync, KI-Schlüssel &amp; Stundenplan</p>
+            <h1 class="view-title">Einstellungen</h1>
+          </div>
+        </header>
+
+        <div class="settings-stack">
+          <!-- 1. Google Drive Verbindung -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <span class="chip chip-teal">Primärer Cloud-Speicher · Scope drive.file</span>
+                <h2 class="card-title-md">1. Google Drive Geräte-Sync (Tab S8 ↔ PC)</h2>
+              </div>
+              <span class="meta-pill" id="settingsDriveBadge">Nicht verbunden</span>
+            </div>
+            <p class="text-muted mb-12">
+              LectureFlow legt automatisch den Ordner <code>LectureFlow_Data/</code> in deinem Google Drive an und synchronisiert alle Modul-Ordner, Skript-PDFs, Audio-Aufnahmen, Zusammenfassungen, Formelsammlungen und deinen Lernfortschritt.
+            </p>
+
+            <div class="field mb-12">
+              <label for="inputGoogleClientId">Google Cloud OAuth 2.0 Web-Client-ID</label>
+              <input type="text" id="inputGoogleClientId" placeholder="1234567890-abcdefg.apps.googleusercontent.com" autocomplete="off" />
+            </div>
+
+            <div class="card-action-row">
+              <button class="btn btn-primary" id="btnConnectDrive">🔗 Mit Google Drive verbinden</button>
+              <button class="btn btn-secondary" id="btnSyncDriveManual">🔄 Jetzt synchronisieren</button>
+              <button class="btn btn-secondary hidden" id="btnDisconnectDrive">Trennen</button>
+            </div>
+
+            <details class="setup-details mt-12">
+              <summary>Kurzanleitung: Kostenlose Google OAuth Client-ID für GitHub Pages (2 Min.)</summary>
+              <ol>
+                <li>Öffne die <strong>Google Cloud Console</strong> → <em>APIs &amp; Dienste</em> → aktiviere die <strong>Google Drive API</strong>.</li>
+                <li>Erstelle unter <em>Anmeldedaten</em> eine <strong>OAuth-Client-ID</strong> vom Typ <strong>Webanwendung</strong>.</li>
+                <li>Trage unter <em>Autorisierte JavaScript-Quellen</em> deine GitHub-Pages-URL (z. B. <code>https://deinname.github.io</code>) sowie für lokale Tests <code>http://localhost:8080</code> ein (ohne Pfad am Ende).</li>
+                <li>Füge deine Google-Mail unter <em>OAuth-Zustimmungsbildschirm → Testnutzer</em> hinzu und kopiere die Client-ID hier hinein.</li>
+              </ol>
+            </details>
+          </div>
+
+          <!-- 2. Google Gemini API-Key -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <span class="chip chip-teal">Direkte Browser-KI · Gemini File API</span>
+                <h2 class="card-title-md">2. Google Gemini API-Engine</h2>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="inputGeminiKey">Gemini API-Key (Google AI Studio)</label>
+                <div class="input-with-btn">
+                  <input type="password" id="inputGeminiKey" placeholder="AIzaSy..." autocomplete="off" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnToggleKeyVis">Anzeigen</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="selectGeminiModel">Standard-Modell</label>
+                <select id="selectGeminiModel">
+                  <option value="gemini-2.5-flash">gemini-2.5-flash (Schnell &amp; ideal für Vorlesungs-Audio)</option>
+                  <option value="gemini-2.5-pro">gemini-2.5-pro (Maximale Tiefe für Mathe &amp; Klausur-Korrektur)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="toggle-row mt-12">
+              <input type="checkbox" id="chkSyncKeyToDrive" checked />
+              <span>Gemini API-Key in meiner privaten Drive-Config (<code>LectureFlow_Data/config.json</code>) mitsynchronisieren, damit Tablet &amp; PC sofort startklar sind</span>
+            </label>
+
+            <div class="card-action-row mt-12">
+              <button class="btn btn-primary" id="btnSaveApiSettings">Einstellungen speichern</button>
+              <span class="text-muted" id="apiSaveFeedback"></span>
+            </div>
+          </div>
+
+          <!-- 3. Stundenplan-Integration (.ics) -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <span class="chip chip-amber">Samsung Kalender / DHBW-Stundenplan</span>
+                <h2 class="card-title-md">3. Stundenplan-Import (<code>.ics</code>) &amp; Modul-Verknüpfung</h2>
+              </div>
+            </div>
+            <p class="text-muted mb-12">
+              Importiere deinen Vorlesungsplan als <code>.ics</code>-Datei. LectureFlow erkennt anstehende Vorlesungen automatisch für das <strong>2-Minuten-Briefing</strong> auf der Startseite.
+            </p>
+            <div class="card-action-row">
+              <button class="btn btn-secondary" id="btnUploadIcs">📅 .ics-Stundenplan auswählen</button>
+              <span class="text-muted" id="icsStatusLabel">Noch keine .ics-Datei importiert.</span>
+            </div>
+            <div id="icsMappingContainer" class="mt-12"></div>
+          </div>
+
+          <!-- 4. Darstellung & Lokale Datensicherung -->
+          <div class="card">
+            <h2 class="card-title-md">4. Darstellung, Offline-Puffer &amp; Backup</h2>
+            <div class="settings-toggles">
+              <label class="toggle-row">
+                <input type="checkbox" id="chkDarkMode" />
+                <span>Dark-Mode Studio (<code>#151618</code>) aktivieren</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="chkAutoAnalyze" checked />
+                <span>Nach Aufnahme-Stopp direkt Gemini-Analyse vorschlagen</span>
+              </label>
+            </div>
+
+            <div class="card-action-row mt-16">
+              <button class="btn btn-secondary btn-sm" id="btnExportBackup">📦 Lokales JSON-Backup herunterladen</button>
+              <button class="btn btn-secondary btn-sm" id="btnImportBackup">📂 JSON-Backup einspielen</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== MODAL: MODUL ANLEGEN / BEARBEITEN ==================== -->
+  <div class="modal-backdrop hidden" id="moduleModalBackdrop">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="moduleModalTitle">
+      <div class="modal-header">
+        <h2 id="moduleModalTitle">Modul anlegen</h2>
+        <button class="btn-icon" id="btnCloseModuleModal" aria-label="Schließen">✕</button>
+      </div>
+      <form id="formModuleModal" class="modal-body">
+        <input type="hidden" id="modModalId" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="modModalName">Modulname *</label>
+            <input type="text" id="modModalName" required placeholder="z. B. Technische Mechanik 1" />
+          </div>
+          <div class="field">
+            <label for="modModalCode">Kürzel</label>
+            <input type="text" id="modModalCode" placeholder="z. B. TM1" maxlength="10" />
+          </div>
+        </div>
+        <div class="form-grid-3 mt-12">
+          <div class="field">
+            <label for="modModalColor">Akzentfarbe</label>
+            <input type="color" id="modModalColor" value="#1E6B60" class="color-input" />
+          </div>
+          <div class="field">
+            <label for="modModalCurrentPage">Status Quo (Aktuelle Seite)</label>
+            <input type="number" id="modModalCurrentPage" min="0" value="0" />
+          </div>
+          <div class="field">
+            <label for="modModalTotalPages">Skript Gesamtseiten</label>
+            <input type="number" id="modModalTotalPages" min="1" value="140" />
+          </div>
+        </div>
+        <div class="field mt-12">
+          <label for="modModalKeywords">Stundenplan-Suchbegriffe (.ics Auto-Zuordnung)</label>
+          <input type="text" id="modModalKeywords" placeholder="z. B. mechanik, tm1, statik" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger-outline hidden" id="btnDeleteModuleModal">Modul löschen</button>
+          <div class="spacer"></div>
+          <button type="button" class="btn btn-secondary" id="btnCancelModuleModal">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Benachrichtigungen -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "name": "LectureFlow — Cloud & Hörsaal Studio",
+  "short_name": "LectureFlow",
+  "description": "100% Client-Side Hörsaal-Studio, Speaking Trainer, Skript-Abgleich & Klausur-Coach mit Google Drive Sync und Gemini KI.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F3EE",
+  "theme_color": "#1E6B60",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
